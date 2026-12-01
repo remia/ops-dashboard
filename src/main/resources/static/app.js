@@ -13,6 +13,56 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-dashboard-theme';
+  var DEFAULT_THEME = 'dark';
+  var THEME_LABELS = { light: 'Light theme', dark: 'Dark theme' };
+
+  // ---------- Theme ----------
+  //
+  // The theme is the data-theme attribute on <html>; every colour lives in style.css as a
+  // CSS variable. The choice is kept in localStorage. With nothing stored the theme is
+  // dark, whatever the OS prefers (TODO-231, AC-4). An inline script in index.html's
+  // <head> applies the stored theme before first paint; initApp then takes over.
+
+  /** A stored value counts only when it names a known theme; anything else gives the default. */
+  function resolveTheme(stored) {
+    return Object.prototype.hasOwnProperty.call(THEME_LABELS, stored) ? stored : DEFAULT_THEME;
+  }
+
+  function otherTheme(theme) {
+    return theme === 'dark' ? 'light' : 'dark';
+  }
+
+  /** localStorage, or null where the browser refuses access (reading the property can throw). */
+  function themeStorage(document) {
+    try {
+      return document.defaultView ? document.defaultView.localStorage : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function readStoredTheme(storage) {
+    try {
+      return storage ? storage.getItem(THEME_KEY) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function storeTheme(storage, theme) {
+    try {
+      if (storage) {
+        storage.setItem(THEME_KEY, theme);
+      }
+    } catch (err) {
+      // The theme still applies for this visit; it just will not survive a refresh.
+    }
+  }
+
+  function applyTheme(document, theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+  }
 
   // ---------- API client ----------
 
@@ -115,6 +165,7 @@
       presets: [7, 30, 90].map(function (days) {
         return { days: days, button: document.getElementById('preset-' + days) };
       }),
+      themeToggle: document.getElementById('theme-toggle'),
       kpiOnTime: document.getElementById('kpi-on-time'),
       kpiOpenTickets: document.getElementById('kpi-open-tickets'),
       kpiRevenue: document.getElementById('kpi-revenue'),
@@ -130,6 +181,7 @@
       from: null,
       to: null,
       preset: DEFAULT_PRESET_DAYS,
+      theme: null,
       kpis: null,
       onTime: [],
       late: [],
@@ -169,6 +221,15 @@
 
     function setKpi(el, value) {
       el.querySelector('.kpi-value').textContent = value;
+    }
+
+    /** Apply a theme and make the toggle name the theme the next click gives. */
+    function setTheme(theme) {
+      var next = otherTheme(theme);
+      state.theme = theme;
+      applyTheme(document, theme);
+      els.themeToggle.textContent = THEME_LABELS[next];
+      els.themeToggle.setAttribute('aria-label', 'Switch to ' + next + ' theme');
     }
 
     // ---------- Rendering ----------
@@ -345,6 +406,15 @@
       });
     });
 
+    var storage = themeStorage(document);
+    setTheme(resolveTheme(readStoredTheme(storage)));
+
+    els.themeToggle.addEventListener('click', function () {
+      var next = otherTheme(state.theme);
+      setTheme(next);
+      storeTheme(storage, next);
+    });
+
     var ready = api.health().then(function (health) {
       state.today = health.today;
       var range = applyPreset(DEFAULT_PRESET_DAYS, state.today);
@@ -359,6 +429,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      setTheme: setTheme,
       api: api
     };
   }
